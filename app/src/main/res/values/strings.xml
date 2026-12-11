@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Human Clicker</string>
+    <string name="accessibility_description">用于自动化测试与辅助操作的可配置连点服务，支持拟人化随机抖动。</string>
+</resources>

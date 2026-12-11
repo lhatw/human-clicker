@@ -1,0 +1,295 @@
+package com.example.humanclicker;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.graphics.Path;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Process;
+import android.util.DisplayMetrics;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.Toast;
+
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 拟人化连点服务。
+ *
+ * 随机化不是单一抖动，而是叠加在五个维度上：
+ * 1. 时间：log-normal 间隔 + 慢漂移 + 小概率长尾停顿
+ * 2. 空间：高斯落点 + Ornstein-Uhlenbeck 慢漂移
+ * 3. 时长：按压时长自身随机，偶发长时间按压
+ * 4. 轨迹：按下后的微颤路径，而不是绝对静止的点
+ * 5. 顺序：多点位乱序 bag 抽取，偶尔重复/跳位
+ */
+public class HumanClickerService extends AccessibilityService {
+
+    private static volatile HumanClickerService instance;
+    private static volatile boolean running = false;
+    private static volatile long clickCount = 0;
+
+    private final SecureRandom rng = new SecureRandom();
+    private HandlerThread workerThread;
+    private Handler handler;
+
+    private ClickConfig cfg;
+    private List<float[]> targets = new ArrayList<>();
+    private List<float[]> bag = new ArrayList<>();
+    private int cursor = 0;
+
+    private float density = 1f;
+    private float driftX = 0f;
+    private float driftY = 0f;
+    private double rhythm = 0.0;
+    private double phase;
+    private long pendingDelay = 500;
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (!running || handler == null) return;
+            try {
+                performOneClick();
+            } catch (Throwable ignored) {
+                // 单次手势失败不应终结整个循环
+            }
+            handler.postDelayed(this, Math.max(30L, pendingDelay));
+        }
+    };
+
+    // ---------------------------------------------------------------------
+    // 生命周期
+    // ---------------------------------------------------------------------
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        density = dm.density;
+        phase = rng.nextDouble() * Math.PI * 2;
+        Toast.makeText(this, "Human Clicker：无障碍服务已连接", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        // 不需要监听事件，仅使用手势能力
+    }
+
+    @Override
+    public void onInterrupt() {
+        stopInternal();
+    }
+
+    @Override
+    public void onDestroy() {
+        stopInternal();
+        instance = null;
+        super.onDestroy();
+    }
+
+    // ---------------------------------------------------------------------
+    // 对外状态与操作
+    // ---------------------------------------------------------------------
+
+    public static boolean isConnected() {
+        return instance != null;
+    }
+
+    public static boolean isRunning() {
+        return running;
+    }
+
+    public static long getClickCount() {
+        return clickCount;
+    }
+
+    public static boolean start(ClickConfig config) {
+        HumanClickerService s = instance;
+        if (s == null || config == null) return false;
+        s.startInternal(config);
+        return true;
+    }
+
+    public static void stop() {
+        HumanClickerService s = instance;
+        if (s != null) s.stopInternal();
+    }
+
+    private void startInternal(ClickConfig config) {
+        stopInternal();
+        cfg = config;
+        targets = cfg.parsePoints(density);
+        bag = new ArrayList<>();
+        cursor = 0;
+        driftX = 0f;
+        driftY = 0f;
+        rhythm = 0.0;
+        clickCount = 0;
+        phase = rng.nextDouble() * Math.PI * 2;
+
+        if (workerThread == null) {
+            workerThread = new HandlerThread("human-clicker", Process.THREAD_PRIORITY_DEFAULT);
+            workerThread.start();
+        }
+        handler = new Handler(workerThread.getLooper());
+        running = true;
+        // 启动时不立即点击，先给使用者一点切换应用的时间
+        handler.postDelayed(tick, 600 + rng.nextInt(500));
+    }
+
+    private void stopInternal() {
+        running = false;
+        if (handler != null) {
+            handler.removeCallbacks(tick);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 核心循环
+    // ---------------------------------------------------------------------
+
+    private void performOneClick() {
+        if (cfg == null || targets.isEmpty()) return;
+
+        float[] base = nextTarget();
+        float[] point = jitterPoint(base);
+        long hold = nextHoldDuration();
+        long interval = nextInterval();
+
+        dispatchClick(point[0], point[1], hold);
+        clickCount++;
+        pendingDelay = Math.max(30L, interval - hold);
+    }
+
+    private float[] nextTarget() {
+        if (targets.size() == 1) return targets.get(0);
+
+        if (cfg.shufflePoints) {
+            if (bag.isEmpty()) {
+                bag = new ArrayList<>(targets);
+                Collections.shuffle(bag, rng);
+            }
+            float[] picked = bag.remove(bag.size() - 1);
+            // 偶尔“回看”一个旧目标，避免固定轮转周期
+            if (rng.nextFloat() < 0.035f) {
+                picked = targets.get(rng.nextInt(targets.size()));
+            }
+            return picked;
+        }
+
+        float[] picked = targets.get(cursor % targets.size());
+        cursor++;
+        if (rng.nextFloat() < 0.02f) cursor++; // 偶尔跳过一个位置
+        return picked;
+    }
+
+    private float[] jitterPoint(float[] base) {
+        float sigma = Math.max(0f, cfg.radiusDp) * density;
+        float x = base[0] + (float) (rng.nextGaussian() * sigma);
+        float y = base[1] + (float) (rng.nextGaussian() * sigma);
+
+        if (cfg.slowDrift) {
+            // OU 过程：慢漂移，但不会无限远离目标
+            driftX = driftX * 0.88f + (float) (rng.nextGaussian() * sigma * 0.12);
+            driftY = driftY * 0.88f + (float) (rng.nextGaussian() * sigma * 0.12);
+            driftX = clamp(driftX, -sigma * 1.6f, sigma * 1.6f);
+            driftY = clamp(driftY, -sigma * 1.6f, sigma * 1.6f);
+            x += driftX;
+            y += driftY;
+        }
+
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        return new float[]{
+                clamp(x, 2f, dm.widthPixels - 2f),
+                clamp(y, 2f, dm.heightPixels - 2f)
+        };
+    }
+
+    private long nextInterval() {
+        long base = Math.max(80L, cfg.baseIntervalMs);
+        double sigma = clamp(cfg.timingJitter, 0.0, 1.2);
+
+        // log-normal：大多数接近基准，偶尔明显偏长/偏短
+        double v = base * Math.exp(clampedGaussian(sigma, 2.5));
+        v = clamp(v, base * 0.35, base * 3.0);
+
+        if (cfg.fatigue) {
+            rhythm = rhythm * 0.94 + rng.nextGaussian() * 0.10;
+            v *= Math.exp(clamp(rhythm, -1.5, 1.5) * 0.22);
+            v *= 1.0 + 0.035 * Math.sin(clickCount / 29.0 + phase);
+        }
+
+        // 长尾停顿：模拟走神、确认、读屏
+        if (cfg.pauseChance > 0f && rng.nextFloat() < cfg.pauseChance) {
+            v *= cfg.pauseMultiplier * (0.6 + rng.nextFloat() * 1.1);
+        }
+
+        return (long) clamp(v, 40.0, 30000.0);
+    }
+
+    private long nextHoldDuration() {
+        double v = cfg.holdMs * Math.exp(clampedGaussian(cfg.holdJitter, 2.0));
+        v = clamp(v, 35.0, 320.0);
+        // 极少数的“按住了”事件
+        if (rng.nextFloat() < 0.012) {
+            v = 280.0 + rng.nextInt(220);
+        }
+        return (long) v;
+    }
+
+    private void dispatchClick(float x, float y, long holdMs) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+
+        Path path = new Path();
+        path.moveTo(x, y);
+
+        if (cfg.curvedStroke) {
+            float tremor = Math.max(0f, cfg.tremorDp) * density;
+            float jx1 = (float) clampedGaussian(1.0, 2.0) * tremor;
+            float jy1 = (float) clampedGaussian(1.0, 2.0) * tremor;
+            float jx2 = (float) clampedGaussian(0.7, 2.0) * tremor;
+            float jy2 = (float) clampedGaussian(0.7, 2.0) * tremor;
+            path.lineTo(x + jx1, y + jy1);
+            path.lineTo(x + jx2, y + jy2);
+        }
+
+        GestureDescription.StrokeDescription stroke =
+                new GestureDescription.StrokeDescription(path, 0, holdMs);
+        GestureDescription gesture =
+                new GestureDescription.Builder().addStroke(stroke).build();
+
+        dispatchGesture(gesture, new GestureResultCallback() {
+            @Override
+            public void onCompleted(GestureDescription gestureDescription) {
+                super.onCompleted(gestureDescription);
+            }
+
+            @Override
+            public void onCancelled(GestureDescription gestureDescription) {
+                super.onCancelled(gestureDescription);
+            }
+        }, handler);
+    }
+
+    // ---------------------------------------------------------------------
+    // 小工具
+    // ---------------------------------------------------------------------
+
+    private double clampedGaussian(double sigma, double limit) {
+        double v = rng.nextGaussian() * sigma;
+        return clamp(v, -limit, limit);
+    }
+
+    private static float clamp(float v, float lo, float hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+}
