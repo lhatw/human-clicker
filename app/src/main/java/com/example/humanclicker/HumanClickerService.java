@@ -8,7 +8,9 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Toast;
 
@@ -52,6 +54,7 @@ public class HumanClickerService extends AccessibilityService {
     private FloatingController floating;
     private ClickEffectOverlay effectOverlay;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private long lastVolumeKeyTime = 0L;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -89,6 +92,26 @@ public class HumanClickerService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         // 不需要监听事件，仅使用手势能力
+    }
+
+    /** 紧急停止：700ms 内连续按两次音量键（音量加减均可）。 */
+    @Override
+    public boolean onKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        boolean isVolumeKey = code == KeyEvent.KEYCODE_VOLUME_DOWN
+                || code == KeyEvent.KEYCODE_VOLUME_UP;
+        if (isVolumeKey && event.getAction() == KeyEvent.ACTION_DOWN
+                && event.getRepeatCount() == 0) {
+            long now = SystemClock.elapsedRealtime();
+            if (lastVolumeKeyTime != 0L && now - lastVolumeKeyTime <= 700L) {
+                lastVolumeKeyTime = 0L;
+                stopInternal();
+                Toast.makeText(this, "紧急停止：已暂停连点", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            lastVolumeKeyTime = now;
+        }
+        return false;
     }
 
     @Override

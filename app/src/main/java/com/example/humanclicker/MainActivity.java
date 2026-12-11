@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView note = new TextView(this);
-        note.setText("v1.2.1 · 仅用于自有应用测试、演示或辅助操作。请在遵守目标应用条款与当地法规的前提下使用。");
+        note.setText("v1.2.2 · 仅用于自有应用测试、演示或辅助操作。请在遵守目标应用条款与当地法规的前提下使用。");
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         note.setTextColor(Color.parseColor("#7A7F87"));
         note.setPadding(0, 0, 0, dp(14));
@@ -233,7 +233,7 @@ public class MainActivity extends Activity {
         });
 
         TextView hint = new TextView(this);
-        hint.setText("提示：校准坐标后，可直接在目标应用上拖动悬浮轮盘中心设定点击位置，拖外环调整落点半径；点击轮盘中心“设”打开快捷面板。坐标单位为 dp。");
+        hint.setText("提示：校准坐标后，可直接在目标应用上拖动悬浮轮盘中心设定点击位置，拖外环调整落点半径；点击轮盘中心“设”打开快捷面板。坐标单位为 dp。\n紧急停止：700ms 内连续按两次音量键（音量加或减均可），会立即暂停连点。");
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hint.setTextColor(Color.parseColor("#7A7F87"));
         hint.setPadding(0, dp(18), 0, 0);
