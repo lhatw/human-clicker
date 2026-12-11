@@ -6,6 +6,8 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -45,6 +47,14 @@ final class FloatingController {
 
     private boolean wheelAdded;
     private boolean panelAdded;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable enableWheelTouch = new Runnable() {
+        @Override
+        public void run() {
+            setWheelTouchable(true);
+        }
+    };
 
     FloatingController(Context context, ClickConfig cfg, Callback callback) {
         this.context = context;
@@ -119,6 +129,37 @@ final class FloatingController {
     void setRunning(boolean running) {
         updateStartStopText();
         if (wheelView != null) wheelView.invalidate();
+    }
+
+    /**
+     * 注入手势期间临时把轮盘设为不可触摸，避免点击落到悬浮窗上并误触设置面板。
+     * 手势结束后自动恢复；连续点击时会顺延恢复时间。
+     */
+    void suspendTouchTemporarily(long durationMs) {
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                mainHandler.removeCallbacks(enableWheelTouch);
+                setWheelTouchable(false);
+                mainHandler.postDelayed(enableWheelTouch, Math.max(100L, durationMs));
+            }
+        });
+    }
+
+    private void setWheelTouchable(boolean touchable) {
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        flags |= touchable
+                ? WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                : WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        wheelParams.flags = flags;
+        if (wheelView != null) wheelView.setAlpha(touchable ? 1f : 0.45f);
+        if (wheelAdded) {
+            try {
+                windowManager.updateViewLayout(wheelView, wheelParams);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void togglePanel() {
@@ -319,7 +360,8 @@ final class FloatingController {
         panel.addView(title);
 
         addSeek(panel, "基础间隔(ms)", 100, 3000,
-                Math.round(cfg.baseIntervalMs), v -> cfg.baseIntervalMs = v);
+                Math.round(cfg.baseIntervalMs), v -> cfg.baseIntervalMs = v,
+                v -> v + " (≈" + String.format("%.2f", 1000f / v) + "次/秒)");
         addSeek(panel, "时间抖动", 0, 100,
                 Math.round(cfg.timingJitter * 100), v -> cfg.timingJitter = v / 100f);
         addSeek(panel, "落点半径(dp)", 0, 30,
@@ -373,10 +415,19 @@ final class FloatingController {
         void apply(int value);
     }
 
+    private interface ValueFormatter {
+        String format(int value);
+    }
+
     private void addSeek(LinearLayout parent, String label, int min, int max,
                          int initial, ValueSetter setter) {
+        addSeek(parent, label, min, max, initial, setter, v -> String.valueOf(v));
+    }
+
+    private void addSeek(LinearLayout parent, String label, int min, int max,
+                         int initial, ValueSetter setter, ValueFormatter formatter) {
         TextView tv = new TextView(context);
-        tv.setText(label + "：" + initial);
+        tv.setText(label + "：" + formatter.format(initial));
         tv.setTextColor(Color.parseColor("#4A4F57"));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         parent.addView(tv);
@@ -388,7 +439,7 @@ final class FloatingController {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 int value = progress + min;
-                tv.setText(label + "：" + value);
+                tv.setText(label + "：" + formatter.format(value));
                 if (fromUser) {
                     setter.apply(value);
                     callback.onConfigChanged(false);

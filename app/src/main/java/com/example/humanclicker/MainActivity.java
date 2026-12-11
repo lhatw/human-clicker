@@ -8,7 +8,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,7 +40,23 @@ public class MainActivity extends Activity {
     private CheckBox effectCb;
 
     private TextView statusTv;
+    private TextView intervalHintTv;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
+
+    private final TextWatcher rateWatcher = new TextWatcher() {
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {
+        }
+
+        @Override
+        public void afterTextChanged(Editable s) {
+            updateRateHint();
+        }
+    };
 
     private final Runnable statusPoller = new Runnable() {
         @Override
@@ -64,6 +82,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(buildUi());
         loadIntoUi();
+        updateRateHint();
     }
 
     @Override
@@ -121,9 +140,18 @@ public class MainActivity extends Activity {
         pointsEt = addField(root, "点击坐标（dp，格式 x,y; x,y）", "540,1200; 720,1600", false);
         intervalEt = addField(root, "基础间隔（毫秒）", "800", true);
         jitterEt = addField(root, "时间抖动强度 0~1（越大越不规律）", "0.35", true);
-        radiusEt = addField(root, "落点抖动半径（dp）", "8", true);
+
+        intervalHintTv = new TextView(this);
+        intervalHintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        intervalHintTv.setTextColor(Color.parseColor("#2E7D32"));
+        intervalHintTv.setPadding(dp(2), 0, 0, dp(10));
+        root.addView(intervalHintTv);
+        intervalEt.addTextChangedListener(rateWatcher);
+        jitterEt.addTextChangedListener(rateWatcher);
+
+        radiusEt = addField(root, "落点抖动半径（dp）", "3", true);
         holdEt = addField(root, "按压时长（毫秒）", "90", true);
-        tremorEt = addField(root, "按压微颤幅度（dp）", "2.5", true);
+        tremorEt = addField(root, "按压微颤幅度（dp）", "1.0", true);
         pauseEt = addField(root, "随机长停顿概率 0~1", "0.08", true);
 
         curveCb = addCheck(root, "按压轨迹微颤（非绝对静止落点）", true);
@@ -299,6 +327,21 @@ public class MainActivity extends Activity {
         c.useWheel = wheelCb.isChecked();
         c.showClickEffect = effectCb.isChecked();
         return c;
+    }
+
+    private void updateRateHint() {
+        if (intervalHintTv == null || intervalEt == null || jitterEt == null) return;
+        double base = clampLong(parseLong(text(intervalEt, "800"), 800), 80, 60000);
+        double sigma = clampFloat(parseFloat(text(jitterEt, "0.35"), 0.35f), 0f, 1.2f);
+        double spread = Math.min(1.5, sigma * 2.0);
+        double slow = Math.max(base * 0.35, base * Math.exp(-spread));
+        double fast = Math.min(base * 3.0, base * Math.exp(spread));
+        double centerRate = 1000.0 / base;
+        double lowRate = 1000.0 / fast;
+        double highRate = 1000.0 / slow;
+        intervalHintTv.setText(String.format(
+                "≈ %.2f 次/秒；受抖动影响约 %.2f ~ %.2f 次/秒",
+                centerRate, lowRate, highRate));
     }
 
     private static String text(EditText et, String fallback) {

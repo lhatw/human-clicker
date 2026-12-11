@@ -6,6 +6,7 @@ import android.graphics.Path;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.Process;
 import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
@@ -50,6 +51,7 @@ public class HumanClickerService extends AccessibilityService {
 
     private FloatingController floating;
     private ClickEffectOverlay effectOverlay;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -258,9 +260,18 @@ public class HumanClickerService extends AccessibilityService {
         long hold = nextHoldDuration();
         long interval = nextInterval();
 
-        dispatchClick(point[0], point[1], hold);
+        final float clickX = point[0];
+        final float clickY = point[1];
+        // 必须在主线程保证“先让路、再注入手势”的顺序
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (floating != null) floating.suspendTouchTemporarily(hold + 160L);
+                dispatchClick(clickX, clickY, hold);
+            }
+        });
         if (cfg.showClickEffect && effectOverlay != null) {
-            effectOverlay.addRipple(point[0], point[1]);
+            effectOverlay.addRipple(clickX, clickY);
         }
         clickCount++;
         pendingDelay = Math.max(30L, interval - hold);

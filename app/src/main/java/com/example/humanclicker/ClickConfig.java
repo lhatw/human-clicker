@@ -16,10 +16,10 @@ public final class ClickConfig {
     public String points = "540,1200; 720,1600";
     public long baseIntervalMs = 800;
     public float timingJitter = 0.35f;   // 时间间隔 log-normal sigma
-    public float radiusDp = 8f;          // 位置高斯抖动标准差（dp）
+    public float radiusDp = 3f;          // 位置高斯抖动标准差（dp）
     public long holdMs = 90;             // 按压基准时长（ms）
     public float holdJitter = 0.22f;     // 按压时长 log-normal sigma
-    public float tremorDp = 2.5f;        // 按下后的微颤幅度（dp）
+    public float tremorDp = 1f;          // 按下后的微颤幅度（dp）
     public float pauseChance = 0.08f;    // 长停顿概率
     public float pauseMultiplier = 3.0f; // 长尾停顿倍率
     public boolean curvedStroke = true;  // 按压轨迹微抖动
