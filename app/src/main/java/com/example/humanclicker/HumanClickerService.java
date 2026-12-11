@@ -345,10 +345,10 @@ public class HumanClickerService extends AccessibilityService {
 
     private long nextHoldDuration() {
         double v = cfg.holdMs * Math.exp(clampedGaussian(cfg.holdJitter, 2.0));
-        v = clamp(v, 35.0, 320.0);
-        // 极少数的“按住了”事件
-        if (rng.nextFloat() < 0.012) {
-            v = 280.0 + rng.nextInt(220);
+        v = clamp(v, 45.0, 180.0);
+        // 极少数稍长的按压，但不进入长按判定区间
+        if (rng.nextFloat() < 0.002) {
+            v = 180.0 + rng.nextInt(80);
         }
         return (long) v;
     }

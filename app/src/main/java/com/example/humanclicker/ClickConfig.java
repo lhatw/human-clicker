@@ -12,17 +12,18 @@ import java.util.List;
 public final class ClickConfig {
 
     private static final String PREF = "human_clicker_config";
+    private static final int CONFIG_VERSION = 2;
 
     public String points = "540,1200; 720,1600";
     public long baseIntervalMs = 800;
     public float timingJitter = 0.35f;   // 时间间隔 log-normal sigma
     public float radiusDp = 3f;          // 位置高斯抖动标准差（dp）
     public long holdMs = 90;             // 按压基准时长（ms）
-    public float holdJitter = 0.22f;     // 按压时长 log-normal sigma
-    public float tremorDp = 1f;          // 按下后的微颤幅度（dp）
+    public float holdJitter = 0.15f;     // 按压时长 log-normal sigma
+    public float tremorDp = 0.5f;         // 按下后的微颤幅度（dp）
     public float pauseChance = 0.08f;    // 长停顿概率
     public float pauseMultiplier = 3.0f; // 长尾停顿倍率
-    public boolean curvedStroke = true;  // 按压轨迹微抖动
+    public boolean curvedStroke = false; // 默认纯点击；开启后按下会有位移，可能被判定为拖动
     public boolean slowDrift = true;     // 慢漂移
     public boolean shufflePoints = true; // 多点乱序
     public boolean fatigue = true;       // 节奏疲劳漂移
@@ -47,6 +48,15 @@ public final class ClickConfig {
         c.showClickEffect = p.getBoolean("showClickEffect", c.showClickEffect);
         c.wheelXdp = p.getFloat("wheelXdp", c.wheelXdp);
         c.wheelYdp = p.getFloat("wheelYdp", c.wheelYdp);
+
+        int version = p.getInt("configVersion", 1);
+        if (version < 2) {
+            // 旧版本默认带按压位移，容易导致直播点赞等控件判定失败，迁移到纯点击
+            c.curvedStroke = false;
+            c.radiusDp = Math.min(c.radiusDp, 3f);
+            c.tremorDp = Math.min(c.tremorDp, 0.5f);
+            c.save(context);
+        }
         return c;
     }
 
@@ -66,6 +76,7 @@ public final class ClickConfig {
                 .putBoolean("showClickEffect", showClickEffect)
                 .putFloat("wheelXdp", wheelXdp)
                 .putFloat("wheelYdp", wheelYdp)
+                .putInt("configVersion", CONFIG_VERSION)
                 .apply();
     }
 

@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView note = new TextView(this);
-        note.setText("仅用于自有应用测试、演示或辅助操作。请在遵守目标应用条款与当地法规的前提下使用。");
+        note.setText("v1.2.1 · 仅用于自有应用测试、演示或辅助操作。请在遵守目标应用条款与当地法规的前提下使用。");
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         note.setTextColor(Color.parseColor("#7A7F87"));
         note.setPadding(0, 0, 0, dp(14));
@@ -151,10 +151,10 @@ public class MainActivity extends Activity {
 
         radiusEt = addField(root, "落点抖动半径（dp）", "3", true);
         holdEt = addField(root, "按压时长（毫秒）", "90", true);
-        tremorEt = addField(root, "按压微颤幅度（dp）", "1.0", true);
+        tremorEt = addField(root, "按压微颤幅度（dp）", "0.5", true);
         pauseEt = addField(root, "随机长停顿概率 0~1", "0.08", true);
 
-        curveCb = addCheck(root, "按压轨迹微颤（非绝对静止落点）", true);
+        curveCb = addCheck(root, "按压轨迹微颤（可能造成直播点赞判定失败，默认关闭）", false);
         driftCb = addCheck(root, "慢漂移（位置随时间轻微游走）", true);
         shuffleCb = addCheck(root, "多点乱序轮转（避免固定周期）", true);
         fatigueCb = addCheck(root, "节奏漂移与长尾停顿", true);
