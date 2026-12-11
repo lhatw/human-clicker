@@ -399,7 +399,6 @@ public class HumanClickerService extends AccessibilityService {
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
-                if (floating != null) floating.suspendTouchTemporarily(hold + 160L);
                 dispatchClick(clickX, clickY, hold);
             }
         });
@@ -487,16 +486,22 @@ public class HumanClickerService extends AccessibilityService {
     }
 
     private void dispatchClick(float x, float y, long holdMs) {
+        final float fx = x;
+        final float fy = y;
         issueTap(x, y, holdMs, new GestureResultCallback() {
             @Override
             public void onCompleted(GestureDescription gestureDescription) {
                 gestureCompleted++;
+                if (clickCount % 10 == 0) {
+                    Log.d(TAG, "tap #" + clickCount + " completed at "
+                            + Math.round(fx) + "," + Math.round(fy));
+                }
             }
 
             @Override
             public void onCancelled(GestureDescription gestureDescription) {
                 gestureCancelled++;
-                Log.w(TAG, "gesture cancelled at " + x + "," + y);
+                Log.w(TAG, "tap cancelled at " + Math.round(fx) + "," + Math.round(fy));
             }
         });
     }

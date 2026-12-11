@@ -6,8 +6,6 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -47,14 +45,6 @@ final class FloatingController {
 
     private boolean wheelAdded;
     private boolean panelAdded;
-
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Runnable enableWheelTouch = new Runnable() {
-        @Override
-        public void run() {
-            setWheelTouchable(true);
-        }
-    };
 
     FloatingController(Context context, ClickConfig cfg, Callback callback) {
         this.context = context;
@@ -127,23 +117,10 @@ final class FloatingController {
     }
 
     void setRunning(boolean running) {
+        // 运行期间一次性把轮盘设为不可触摸；不再逐次改窗口布局，避免干扰手势注入。
+        setWheelTouchable(!running);
         updateStartStopText();
         if (wheelView != null) wheelView.invalidate();
-    }
-
-    /**
-     * 注入手势期间临时把轮盘设为不可触摸，避免点击落到悬浮窗上并误触设置面板。
-     * 手势结束后自动恢复；连续点击时会顺延恢复时间。
-     */
-    void suspendTouchTemporarily(long durationMs) {
-        mainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                mainHandler.removeCallbacks(enableWheelTouch);
-                setWheelTouchable(false);
-                mainHandler.postDelayed(enableWheelTouch, Math.max(100L, durationMs));
-            }
-        });
     }
 
     private void setWheelTouchable(boolean touchable) {

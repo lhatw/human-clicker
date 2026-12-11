@@ -130,7 +130,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView note = new TextView(this);
-        note.setText("v1.3.0 · 仅用于自有应用测试、演示或辅助操作。请在遵守目标应用条款与当地法规的前提下使用。");
+        note.setText("v1.3.1 · 仅用于自有应用测试、演示或辅助操作。请在遵守目标应用条款与当地法规的前提下使用。");
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         note.setTextColor(Color.parseColor("#7A7F87"));
         note.setPadding(0, 0, 0, dp(14));
@@ -145,7 +145,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(spacer(dp(14)));
 
-        pointsEt = addField(root, "点击坐标（dp，格式 x,y; x,y）", "540,1200; 720,1600", false);
+        pointsEt = addField(root, "点击坐标（dp，推荐直接用轮盘设定）", "200,450", false);
         intervalEt = addField(root, "基础间隔（毫秒）", "800", true);
         jitterEt = addField(root, "时间抖动强度 0~1（越大越不规律）", "0.35", true);
 

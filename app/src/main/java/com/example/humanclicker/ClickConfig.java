@@ -12,9 +12,9 @@ import java.util.List;
 public final class ClickConfig {
 
     private static final String PREF = "human_clicker_config";
-    private static final int CONFIG_VERSION = 2;
+    private static final int CONFIG_VERSION = 3;
 
-    public String points = "540,1200; 720,1600";
+    public String points = "200,450";
     public long baseIntervalMs = 800;
     public float timingJitter = 0.35f;   // 时间间隔 log-normal sigma
     public float radiusDp = 3f;          // 位置高斯抖动标准差（dp）
@@ -55,6 +55,13 @@ public final class ClickConfig {
             c.curvedStroke = false;
             c.radiusDp = Math.min(c.radiusDp, 3f);
             c.tremorDp = Math.min(c.tremorDp, 0.5f);
+        }
+        if (version < 3) {
+            // 旧版本轮盘只替换第一个点，默认第二个点会越界；统一收敛为单点
+            float[] primary = c.primaryPointDp();
+            c.setPrimaryPoint(primary[0], primary[1]);
+        }
+        if (version < 3) {
             c.save(context);
         }
         return c;
@@ -125,18 +132,8 @@ public final class ClickConfig {
 
     /** 轮盘是第一个点的唯一数据源；其余点保持不变。 */
     public void setPrimaryPoint(float xDp, float yDp) {
-        List<float[]> pts = parsePoints(1f);
-        if (pts.isEmpty()) {
-            pts.add(new float[]{xDp, yDp});
-        } else {
-            pts.set(0, new float[]{xDp, yDp});
-        }
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < pts.size(); i++) {
-            if (i > 0) sb.append("; ");
-            sb.append(Math.round(pts.get(i)[0])).append(',').append(Math.round(pts.get(i)[1]));
-        }
-        points = sb.toString();
+        // 轮盘是单点的唯一数据源。保留旧的第二点会把一半点击送到越界坐标。
+        points = Math.round(xDp) + "," + Math.round(yDp);
         wheelXdp = xDp;
         wheelYdp = yDp;
     }
