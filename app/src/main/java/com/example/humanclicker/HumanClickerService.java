@@ -2,6 +2,10 @@ package com.example.humanclicker;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Path;
 import android.os.Build;
 import android.os.Handler;
@@ -10,6 +14,7 @@ import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Toast;
@@ -31,9 +36,20 @@ import java.util.List;
  */
 public class HumanClickerService extends AccessibilityService {
 
+    private static final String TAG = "HumanClicker";
+    public static final String ACTION_TEST_CLICK = "com.example.humanclicker.TEST_CLICK";
+    public static final String ACTION_START = "com.example.humanclicker.START";
+    public static final String ACTION_STOP = "com.example.humanclicker.STOP";
+
     private static volatile HumanClickerService instance;
     private static volatile boolean running = false;
     private static volatile long clickCount = 0;
+    private static volatile long gestureCompleted = 0;
+    private static volatile long gestureCancelled = 0;
+    private static volatile long gestureRejected = 0;
+    private static volatile String lastGestureResult = "未测试";
+    private static volatile float lastClickX = 0f;
+    private static volatile float lastClickY = 0f;
 
     private final SecureRandom rng = new SecureRandom();
     private HandlerThread workerThread;
@@ -56,6 +72,20 @@ public class HumanClickerService extends AccessibilityService {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private long lastVolumeKeyTime = 0L;
 
+    private final BroadcastReceiver commandReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent == null ? null : intent.getAction();
+            if (ACTION_TEST_CLICK.equals(action)) {
+                testClickInternal();
+            } else if (ACTION_START.equals(action)) {
+                startInternal(ClickConfig.load(context));
+            } else if (ACTION_STOP.equals(action)) {
+                stopInternal();
+            }
+        }
+    };
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -77,6 +107,15 @@ public class HumanClickerService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(ACTION_TEST_CLICK);
+        filter.addAction(ACTION_START);
+        filter.addAction(ACTION_STOP);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(commandReceiver, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(commandReceiver, filter);
+        }
         DisplayMetrics dm = getResources().getDisplayMetrics();
         density = dm.density;
         phase = rng.nextDouble() * Math.PI * 2;
@@ -122,6 +161,10 @@ public class HumanClickerService extends AccessibilityService {
     @Override
     public void onDestroy() {
         stopInternal();
+        try {
+            unregisterReceiver(commandReceiver);
+        } catch (Exception ignored) {
+        }
         if (floating != null) {
             floating.destroy();
             floating = null;
@@ -150,6 +193,30 @@ public class HumanClickerService extends AccessibilityService {
         return clickCount;
     }
 
+    public static long getGestureCompleted() {
+        return gestureCompleted;
+    }
+
+    public static long getGestureCancelled() {
+        return gestureCancelled;
+    }
+
+    public static long getGestureRejected() {
+        return gestureRejected;
+    }
+
+    public static String getLastGestureResult() {
+        return lastGestureResult;
+    }
+
+    public static float getLastClickX() {
+        return lastClickX;
+    }
+
+    public static float getLastClickY() {
+        return lastClickY;
+    }
+
     /** 供主界面同步轮盘改过的坐标。 */
     public static String currentPoints() {
         HumanClickerService s = instance;
@@ -166,6 +233,43 @@ public class HumanClickerService extends AccessibilityService {
     public static void stop() {
         HumanClickerService s = instance;
         if (s != null) s.stopInternal();
+    }
+
+    /** 单次试点击，用于确认当前坐标和手势是否能被系统接受。 */
+    public static void testClick() {
+        HumanClickerService s = instance;
+        if (s != null) s.testClickInternal();
+    }
+
+    private void testClickInternal() {
+        if (cfg == null || targets.isEmpty()) return;
+        float[] p = targets.get(0);
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        final float x = clamp(p[0], 2f, dm.widthPixels - 2f);
+        final float y = clamp(p[1], 2f, dm.heightPixels - 2f);
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                lastGestureResult = "测试中...";
+                issueTap(x, y, 90L, new GestureResultCallback() {
+                    @Override
+                    public void onCompleted(GestureDescription gestureDescription) {
+                        gestureCompleted++;
+                        lastGestureResult = "成功";
+                        Log.d(TAG, "test tap completed at " + x + "," + y);
+                        Toast.makeText(HumanClickerService.this, "试点击手势：成功", Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onCancelled(GestureDescription gestureDescription) {
+                        gestureCancelled++;
+                        lastGestureResult = "被取消";
+                        Log.w(TAG, "test tap cancelled at " + x + "," + y);
+                        Toast.makeText(HumanClickerService.this, "试点击手势：被取消", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
     }
 
     /** 主界面保存配置后同步给悬浮窗，无需重启点击循环。 */
@@ -198,6 +302,10 @@ public class HumanClickerService extends AccessibilityService {
         driftY = 0f;
         rhythm = 0.0;
         clickCount = 0;
+        gestureCompleted = 0;
+        gestureCancelled = 0;
+        gestureRejected = 0;
+        lastGestureResult = "未测试";
         phase = rng.nextDouble() * Math.PI * 2;
 
         setupOverlays();
@@ -285,6 +393,8 @@ public class HumanClickerService extends AccessibilityService {
 
         final float clickX = point[0];
         final float clickY = point[1];
+        lastClickX = clickX;
+        lastClickY = clickY;
         // 必须在主线程保证“先让路、再注入手势”的顺序
         mainHandler.post(new Runnable() {
             @Override
@@ -377,19 +487,38 @@ public class HumanClickerService extends AccessibilityService {
     }
 
     private void dispatchClick(float x, float y, long holdMs) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        issueTap(x, y, holdMs, new GestureResultCallback() {
+            @Override
+            public void onCompleted(GestureDescription gestureDescription) {
+                gestureCompleted++;
+            }
+
+            @Override
+            public void onCancelled(GestureDescription gestureDescription) {
+                gestureCancelled++;
+                Log.w(TAG, "gesture cancelled at " + x + "," + y);
+            }
+        });
+    }
+
+    /**
+     * 构建并注入一次点击。
+     * 关键点：即使要做“纯点击”，也必须有 lineTo —— 只有一个 moveTo 的 Path
+     * 在部分系统上会被 GestureDescription 判为空路径，导致手势完全不生效。
+     */
+    private boolean issueTap(float x, float y, long holdMs, GestureResultCallback callback) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false;
 
         Path path = new Path();
         path.moveTo(x, y);
+        path.lineTo(x, y); // 零长度线段，保证 stroke 有效
 
-        if (cfg.curvedStroke) {
+        if (cfg != null && cfg.curvedStroke) {
             float tremor = Math.max(0f, cfg.tremorDp) * density;
-            float jx1 = (float) clampedGaussian(1.0, 2.0) * tremor;
-            float jy1 = (float) clampedGaussian(1.0, 2.0) * tremor;
-            float jx2 = (float) clampedGaussian(0.7, 2.0) * tremor;
-            float jy2 = (float) clampedGaussian(0.7, 2.0) * tremor;
-            path.lineTo(x + jx1, y + jy1);
-            path.lineTo(x + jx2, y + jy2);
+            path.lineTo(x + (float) clampedGaussian(1.0, 2.0) * tremor,
+                    y + (float) clampedGaussian(1.0, 2.0) * tremor);
+            path.lineTo(x + (float) clampedGaussian(0.7, 2.0) * tremor,
+                    y + (float) clampedGaussian(0.7, 2.0) * tremor);
         }
 
         GestureDescription.StrokeDescription stroke =
@@ -397,17 +526,12 @@ public class HumanClickerService extends AccessibilityService {
         GestureDescription gesture =
                 new GestureDescription.Builder().addStroke(stroke).build();
 
-        dispatchGesture(gesture, new GestureResultCallback() {
-            @Override
-            public void onCompleted(GestureDescription gestureDescription) {
-                super.onCompleted(gestureDescription);
-            }
-
-            @Override
-            public void onCancelled(GestureDescription gestureDescription) {
-                super.onCancelled(gestureDescription);
-            }
-        }, handler);
+        boolean dispatched = dispatchGesture(gesture, callback, handler);
+        if (!dispatched) {
+            gestureRejected++;
+            Log.e(TAG, "dispatchGesture returned false at " + x + "," + y);
+        }
+        return dispatched;
     }
 
     // ---------------------------------------------------------------------

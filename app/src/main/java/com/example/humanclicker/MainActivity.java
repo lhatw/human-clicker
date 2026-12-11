@@ -64,10 +64,18 @@ public class MainActivity extends Activity {
             String service = HumanClickerService.isConnected() ? "已连接" : "未开启（请先在系统设置中打开）";
             String state = HumanClickerService.isRunning() ? "运行中" : "已停止";
             String overlay = OverlayHelper.canDraw(MainActivity.this) ? "已授权" : "未授权";
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             statusTv.setText("无障碍服务：" + service
                     + "\n运行状态：" + state
                     + "\n悬浮窗权限：" + overlay
-                    + "\n累计点击：" + HumanClickerService.getClickCount());
+                    + "\n累计点击：" + HumanClickerService.getClickCount()
+                    + "\n手势：完成 " + HumanClickerService.getGestureCompleted()
+                    + " / 取消 " + HumanClickerService.getGestureCancelled()
+                    + " / 拒绝 " + HumanClickerService.getGestureRejected()
+                    + "\n上次点击像素：" + Math.round(HumanClickerService.getLastClickX())
+                    + "," + Math.round(HumanClickerService.getLastClickY())
+                    + "（屏幕 " + dm.widthPixels + "x" + dm.heightPixels + "）"
+                    + "\n试点击结果：" + HumanClickerService.getLastGestureResult());
             String livePoints = HumanClickerService.currentPoints();
             if (livePoints != null && !pointsEt.hasFocus()
                     && !livePoints.equals(pointsEt.getText().toString())) {
@@ -122,7 +130,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView note = new TextView(this);
-        note.setText("v1.2.2 · 仅用于自有应用测试、演示或辅助操作。请在遵守目标应用条款与当地法规的前提下使用。");
+        note.setText("v1.3.0 · 仅用于自有应用测试、演示或辅助操作。请在遵守目标应用条款与当地法规的前提下使用。");
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         note.setTextColor(Color.parseColor("#7A7F87"));
         note.setPadding(0, 0, 0, dp(14));
@@ -232,8 +240,24 @@ public class MainActivity extends Activity {
             toast("已停止");
         });
 
+        Button testBtn = new Button(this);
+        testBtn.setText("试点击一次（诊断）");
+        testBtn.setOnClickListener(v -> {
+            if (!HumanClickerService.isConnected()) {
+                toast("无障碍服务未连接，无法试点击");
+                return;
+            }
+            ClickConfig config = collectConfig();
+            config.save(this);
+            HumanClickerService.applyConfig(config);
+            HumanClickerService.testClick();
+            toast("已发送一次试点击，请查看上方“试点击结果”");
+        });
+        root.addView(testBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         TextView hint = new TextView(this);
-        hint.setText("提示：校准坐标后，可直接在目标应用上拖动悬浮轮盘中心设定点击位置，拖外环调整落点半径；点击轮盘中心“设”打开快捷面板。坐标单位为 dp。\n紧急停止：700ms 内连续按两次音量键（音量加或减均可），会立即暂停连点。");
+        hint.setText("提示：推荐直接用悬浮轮盘拖到目标位置，最不容易对错坐标。手动输入时坐标单位是 dp；开发者选项里读到的是像素，需要除以 density。\n诊断：点“试点击一次”后看上方结果；如果显示成功但应用无反应，说明手势已注入，问题在坐标或目标控件。\n紧急停止：700ms 内连续按两次音量键（音量加或减均可）。");
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hint.setTextColor(Color.parseColor("#7A7F87"));
         hint.setPadding(0, dp(18), 0, 0);
