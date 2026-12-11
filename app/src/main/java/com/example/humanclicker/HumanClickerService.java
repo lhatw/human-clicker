@@ -48,6 +48,9 @@ public class HumanClickerService extends AccessibilityService {
     private double phase;
     private long pendingDelay = 500;
 
+    private FloatingController floating;
+    private ClickEffectOverlay effectOverlay;
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -72,6 +75,12 @@ public class HumanClickerService extends AccessibilityService {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         density = dm.density;
         phase = rng.nextDouble() * Math.PI * 2;
+        cfg = ClickConfig.load(this);
+        setupOverlays();
+        if (cfg.useWheel) {
+            floating.show();
+            floating.syncFromConfig();
+        }
         Toast.makeText(this, "Human Clicker：无障碍服务已连接", Toast.LENGTH_SHORT).show();
     }
 
@@ -88,6 +97,14 @@ public class HumanClickerService extends AccessibilityService {
     @Override
     public void onDestroy() {
         stopInternal();
+        if (floating != null) {
+            floating.destroy();
+            floating = null;
+        }
+        if (effectOverlay != null) {
+            effectOverlay.hide();
+            effectOverlay = null;
+        }
         instance = null;
         super.onDestroy();
     }
@@ -108,6 +125,12 @@ public class HumanClickerService extends AccessibilityService {
         return clickCount;
     }
 
+    /** 供主界面同步轮盘改过的坐标。 */
+    public static String currentPoints() {
+        HumanClickerService s = instance;
+        return s != null && s.cfg != null ? s.cfg.points : null;
+    }
+
     public static boolean start(ClickConfig config) {
         HumanClickerService s = instance;
         if (s == null || config == null) return false;
@@ -120,17 +143,46 @@ public class HumanClickerService extends AccessibilityService {
         if (s != null) s.stopInternal();
     }
 
+    /** 主界面保存配置后同步给悬浮窗，无需重启点击循环。 */
+    public static void applyConfig(ClickConfig config) {
+        HumanClickerService s = instance;
+        if (s != null && config != null) s.applyExternalConfig(config);
+    }
+
+    private void applyExternalConfig(ClickConfig config) {
+        if (cfg == null) cfg = new ClickConfig();
+        cfg.copyFrom(config);
+        refreshTargets();
+        setupOverlays();
+        if (cfg.useWheel) {
+            floating.show();
+            floating.syncFromConfig();
+        } else if (floating != null) {
+            floating.hide();
+        }
+        applyEffectVisibility();
+        if (floating != null) floating.refreshUi();
+    }
+
     private void startInternal(ClickConfig config) {
         stopInternal();
-        cfg = config;
-        targets = cfg.parsePoints(density);
-        bag = new ArrayList<>();
-        cursor = 0;
+        if (cfg == null) cfg = new ClickConfig();
+        cfg.copyFrom(config);
+        refreshTargets();
         driftX = 0f;
         driftY = 0f;
         rhythm = 0.0;
         clickCount = 0;
         phase = rng.nextDouble() * Math.PI * 2;
+
+        setupOverlays();
+        if (cfg.useWheel) {
+            floating.show();
+            floating.syncFromConfig();
+        } else if (floating != null) {
+            floating.hide();
+        }
+        applyEffectVisibility();
 
         if (workerThread == null) {
             workerThread = new HandlerThread("human-clicker", Process.THREAD_PRIORITY_DEFAULT);
@@ -138,6 +190,7 @@ public class HumanClickerService extends AccessibilityService {
         }
         handler = new Handler(workerThread.getLooper());
         running = true;
+        if (floating != null) floating.setRunning(true);
         // 启动时不立即点击，先给使用者一点切换应用的时间
         handler.postDelayed(tick, 600 + rng.nextInt(500));
     }
@@ -147,6 +200,50 @@ public class HumanClickerService extends AccessibilityService {
         if (handler != null) {
             handler.removeCallbacks(tick);
         }
+        if (floating != null) floating.setRunning(false);
+    }
+
+    private void refreshTargets() {
+        if (cfg == null) return;
+        targets = cfg.parsePoints(density);
+        bag = new ArrayList<>();
+        cursor = 0;
+    }
+
+    private void setupOverlays() {
+        if (!OverlayHelper.canDraw(this)) return;
+        if (floating == null) {
+            floating = new FloatingController(this, cfg, new FloatingController.Callback() {
+                @Override
+                public void onConfigChanged(boolean syncWheel) {
+                    cfg.save(HumanClickerService.this);
+                    if (syncWheel) floating.syncFromConfig();
+                    refreshTargets();
+                    applyEffectVisibility();
+                    if (cfg.useWheel) floating.show();
+                    else floating.hide();
+                }
+
+                @Override
+                public void onToggleRunning() {
+                    if (running) stopInternal();
+                    else startInternal(cfg);
+                }
+
+                @Override
+                public boolean isRunning() {
+                    return running;
+                }
+            });
+        }
+        if (effectOverlay == null) effectOverlay = new ClickEffectOverlay(this);
+        applyEffectVisibility();
+    }
+
+    private void applyEffectVisibility() {
+        if (effectOverlay == null || cfg == null) return;
+        if (cfg.showClickEffect) effectOverlay.show();
+        else effectOverlay.hide();
     }
 
     // ---------------------------------------------------------------------
@@ -162,6 +259,9 @@ public class HumanClickerService extends AccessibilityService {
         long interval = nextInterval();
 
         dispatchClick(point[0], point[1], hold);
+        if (cfg.showClickEffect && effectOverlay != null) {
+            effectOverlay.addRipple(point[0], point[1]);
+        }
         clickCount++;
         pendingDelay = Math.max(30L, interval - hold);
     }

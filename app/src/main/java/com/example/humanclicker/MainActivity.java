@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     private CheckBox driftCb;
     private CheckBox shuffleCb;
     private CheckBox fatigueCb;
+    private CheckBox wheelCb;
+    private CheckBox effectCb;
 
     private TextView statusTv;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
@@ -43,9 +45,16 @@ public class MainActivity extends Activity {
         public void run() {
             String service = HumanClickerService.isConnected() ? "已连接" : "未开启（请先在系统设置中打开）";
             String state = HumanClickerService.isRunning() ? "运行中" : "已停止";
+            String overlay = OverlayHelper.canDraw(MainActivity.this) ? "已授权" : "未授权";
             statusTv.setText("无障碍服务：" + service
                     + "\n运行状态：" + state
+                    + "\n悬浮窗权限：" + overlay
                     + "\n累计点击：" + HumanClickerService.getClickCount());
+            String livePoints = HumanClickerService.currentPoints();
+            if (livePoints != null && !pointsEt.hasFocus()
+                    && !livePoints.equals(pointsEt.getText().toString())) {
+                pointsEt.setText(livePoints);
+            }
             uiHandler.postDelayed(this, 500);
         }
     };
@@ -121,6 +130,8 @@ public class MainActivity extends Activity {
         driftCb = addCheck(root, "慢漂移（位置随时间轻微游走）", true);
         shuffleCb = addCheck(root, "多点乱序轮转（避免固定周期）", true);
         fatigueCb = addCheck(root, "节奏漂移与长尾停顿", true);
+        wheelCb = addCheck(root, "悬浮轮盘（拖中心设坐标，拖外环调半径）", true);
+        effectCb = addCheck(root, "显示点击波纹特效", true);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -128,7 +139,9 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Button permissionBtn = new Button(this);
-        permissionBtn.setText("开启权限");
+        permissionBtn.setText("无障碍");
+        Button overlayBtn = new Button(this);
+        overlayBtn.setText("悬浮权限");
         Button saveBtn = new Button(this);
         saveBtn.setText("保存");
         Button startBtn = new Button(this);
@@ -138,12 +151,14 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        btnParams.setMargins(0, dp(16), dp(6), 0);
+        btnParams.setMargins(0, dp(16), dp(4), 0);
         permissionBtn.setLayoutParams(new LinearLayout.LayoutParams(btnParams));
+        overlayBtn.setLayoutParams(new LinearLayout.LayoutParams(btnParams));
         saveBtn.setLayoutParams(new LinearLayout.LayoutParams(btnParams));
         startBtn.setLayoutParams(new LinearLayout.LayoutParams(btnParams));
         stopBtn.setLayoutParams(new LinearLayout.LayoutParams(btnParams));
         row.addView(permissionBtn);
+        row.addView(overlayBtn);
         row.addView(saveBtn);
         row.addView(startBtn);
         row.addView(stopBtn);
@@ -151,9 +166,16 @@ public class MainActivity extends Activity {
         permissionBtn.setOnClickListener(v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
+        overlayBtn.setOnClickListener(v -> {
+            OverlayHelper.request(this);
+            toast("请在系统设置中允许显示悬浮窗");
+        });
+
         saveBtn.setOnClickListener(v -> {
-            collectConfig().save(this);
-            toast("配置已保存");
+            ClickConfig config = collectConfig();
+            config.save(this);
+            HumanClickerService.applyConfig(config);
+            toast("配置已保存并同步到悬浮窗");
         });
 
         startBtn.setOnClickListener(v -> {
@@ -163,6 +185,12 @@ public class MainActivity extends Activity {
                 return;
             }
             ClickConfig config = collectConfig();
+            if ((config.useWheel || config.showClickEffect)
+                    && !OverlayHelper.canDraw(this)) {
+                toast("请先开启悬浮窗权限");
+                OverlayHelper.request(this);
+                return;
+            }
             config.save(this);
             if (HumanClickerService.start(config)) {
                 toast("已启动，请切换到目标应用；点击将延迟 0.6~1.1 秒开始");
@@ -177,7 +205,7 @@ public class MainActivity extends Activity {
         });
 
         TextView hint = new TextView(this);
-        hint.setText("提示：坐标是「与密度无关」的 dp 值，可用开发者选项中的“指针位置”读取实际像素后除以 density。");
+        hint.setText("提示：校准坐标后，可直接在目标应用上拖动悬浮轮盘中心设定点击位置，拖外环调整落点半径；点击轮盘中心“设”打开快捷面板。坐标单位为 dp。");
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hint.setTextColor(Color.parseColor("#7A7F87"));
         hint.setPadding(0, dp(18), 0, 0);
@@ -251,6 +279,8 @@ public class MainActivity extends Activity {
         driftCb.setChecked(c.slowDrift);
         shuffleCb.setChecked(c.shufflePoints);
         fatigueCb.setChecked(c.fatigue);
+        wheelCb.setChecked(c.useWheel);
+        effectCb.setChecked(c.showClickEffect);
     }
 
     private ClickConfig collectConfig() {
@@ -266,6 +296,8 @@ public class MainActivity extends Activity {
         c.slowDrift = driftCb.isChecked();
         c.shufflePoints = shuffleCb.isChecked();
         c.fatigue = fatigueCb.isChecked();
+        c.useWheel = wheelCb.isChecked();
+        c.showClickEffect = effectCb.isChecked();
         return c;
     }
 

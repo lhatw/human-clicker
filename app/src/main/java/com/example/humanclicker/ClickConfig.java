@@ -26,6 +26,10 @@ public final class ClickConfig {
     public boolean slowDrift = true;     // 慢漂移
     public boolean shufflePoints = true; // 多点乱序
     public boolean fatigue = true;       // 节奏疲劳漂移
+    public boolean useWheel = true;      // 显示悬浮轮盘
+    public boolean showClickEffect = true; // 显示点击波纹特效
+    public float wheelXdp = 90f;         // 轮盘中心位置（dp）
+    public float wheelYdp = 180f;
 
     public static ClickConfig load(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREF, Context.MODE_PRIVATE);
@@ -39,6 +43,10 @@ public final class ClickConfig {
         c.slowDrift = p.getBoolean("slowDrift", c.slowDrift);
         c.shufflePoints = p.getBoolean("shufflePoints", c.shufflePoints);
         c.pauseChance = p.getFloat("pauseChance", c.pauseChance);
+        c.useWheel = p.getBoolean("useWheel", c.useWheel);
+        c.showClickEffect = p.getBoolean("showClickEffect", c.showClickEffect);
+        c.wheelXdp = p.getFloat("wheelXdp", c.wheelXdp);
+        c.wheelYdp = p.getFloat("wheelYdp", c.wheelYdp);
         return c;
     }
 
@@ -54,6 +62,10 @@ public final class ClickConfig {
                 .putBoolean("slowDrift", slowDrift)
                 .putBoolean("shufflePoints", shufflePoints)
                 .putFloat("pauseChance", pauseChance)
+                .putBoolean("useWheel", useWheel)
+                .putBoolean("showClickEffect", showClickEffect)
+                .putFloat("wheelXdp", wheelXdp)
+                .putFloat("wheelYdp", wheelYdp)
                 .apply();
     }
 
@@ -77,5 +89,50 @@ public final class ClickConfig {
         }
         if (result.isEmpty()) result.add(new float[]{540f * density, 1200f * density});
         return result;
+    }
+
+    /** 原地更新配置，避免悬浮窗持有旧对象引用。 */
+    public void copyFrom(ClickConfig o) {
+        points = o.points;
+        baseIntervalMs = o.baseIntervalMs;
+        timingJitter = o.timingJitter;
+        radiusDp = o.radiusDp;
+        holdMs = o.holdMs;
+        holdJitter = o.holdJitter;
+        tremorDp = o.tremorDp;
+        pauseChance = o.pauseChance;
+        pauseMultiplier = o.pauseMultiplier;
+        curvedStroke = o.curvedStroke;
+        slowDrift = o.slowDrift;
+        shufflePoints = o.shufflePoints;
+        fatigue = o.fatigue;
+        useWheel = o.useWheel;
+        showClickEffect = o.showClickEffect;
+        wheelXdp = o.wheelXdp;
+        wheelYdp = o.wheelYdp;
+    }
+
+    /** 轮盘是第一个点的唯一数据源；其余点保持不变。 */
+    public void setPrimaryPoint(float xDp, float yDp) {
+        List<float[]> pts = parsePoints(1f);
+        if (pts.isEmpty()) {
+            pts.add(new float[]{xDp, yDp});
+        } else {
+            pts.set(0, new float[]{xDp, yDp});
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < pts.size(); i++) {
+            if (i > 0) sb.append("; ");
+            sb.append(Math.round(pts.get(i)[0])).append(',').append(Math.round(pts.get(i)[1]));
+        }
+        points = sb.toString();
+        wheelXdp = xDp;
+        wheelYdp = yDp;
+    }
+
+    /** 读取第一个点（dp），用于把轮盘移动到与配置一致的位置。 */
+    public float[] primaryPointDp() {
+        List<float[]> pts = parsePoints(1f);
+        return pts.isEmpty() ? new float[]{wheelXdp, wheelYdp} : pts.get(0);
     }
 }
